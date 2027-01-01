@@ -1,4 +1,10 @@
 #------------------------------------------------------------------------------
+# Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
+#   (earlier, undated) packages renamed and password hash output added
+#   2027-01-01  Files are opened as files only; a name is never run as a command.
+#   2027-01-01  Non-PDF files are reported as a warning, not printed to stdout.
+#   2027-01-01  The PDF header is accepted after other bytes.
+#------------------------------------------------------------------------------
 # File:         ExifTool.pm
 #
 # Description:  Read and write meta information
@@ -307,7 +313,7 @@ my %moduleName = (
     OGG  => '(OggS|ID3)',
     ORF  => '(II|MM)',
   # PCD  =>  signature is at byte 2048
-    PDF  => '%PDF-\d+\.\d+',
+    PDF  => '.{0,1019}?%PDF-\d+\.\d+', # header may follow other bytes
     PGF  => 'PGF',
     PHP  => '<\?php\s',
     PICT => '(.{10}|.{522})(\x11\x01|\x00\x11)',
@@ -1162,8 +1168,6 @@ sub ExtractInfo($;@)
         # save file name
         if (defined $filename and $filename ne '') {
             unless ($filename eq '-') {
-                # extract file name from pipe if necessary
-                $realname =~ /\|$/ and $realname =~ s/.*?"(.*?)".*/$1/;
                 my ($dir, $name);
                 if (eval 'require File::Basename') {
                     $dir = File::Basename::dirname($realname);
@@ -1184,7 +1188,7 @@ sub ExtractInfo($;@)
                 $raf = new RandomAccess(\*EXIFTOOL_FILE);
                 # patch to force pipe to be buffered because seek returns success
                 # in Windows cmd shell pipe even though it really failed
-                $raf->{TESTED} = -1 if $filename eq '-' or $filename =~ /\|$/;
+                $raf->{TESTED} = -1 if $filename eq '-';
                 $self->{RAF} = $raf;
             } else {
                 $self->Error('Error opening file');
@@ -1263,14 +1267,13 @@ sub ExtractInfo($;@)
             # load module if necessary
             if ($module ne "PDF") {
                 $module = '0';
-                print " not a PDF file!\n"
             }
             if ($module) {
                 require "$module.pm";
                 $func = "${module}::$func";
             } elsif ($module eq '0') {
                 $self->SetFileType();
-                $self->Warn('Unsupported file type');
+                $self->Warn('Not a PDF file');
                 last;
             }
             push @{$$self{PATH}}, $type;    # save file type in metadata PATH
@@ -2368,18 +2371,9 @@ sub Init($)
 sub Open(*$;$)
 {
     my ($glob, $file, $mode) = @_;
-    $file =~ s/^([\s&])/.\/$1/;     # protect leading whitespace or ampersand
-    if ($mode) {
-        # add leading space to protect against leading characters like '>'
-        # in file name, and trailing "\0" to protect trailing spaces
-        $file = " $file\0";
-    } elsif ($file =~ /\|$/) {
-        $mode = '';     # input is piped from some command
-    } else {
-        $mode = '<';    # read a normal file
-        $file = " $file\0";
-    }
-    return open $_[0], "$mode$file";
+    return open $_[0], '<&STDIN' if $file eq '-' and not $mode;
+    # three-argument open: the file name is never treated as a command or mode
+    return open $_[0], $mode || '<', $file;
 }
 
 #------------------------------------------------------------------------------

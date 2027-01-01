@@ -12,6 +12,14 @@ if ! docker run --rm "$IMAGE" test ! -e /tmp/test.pdf; then
   exit 1
 fi
 
+echo "[test_extraction] checking the image carries its licence notices..."
+for notice in LICENSE THIRD-PARTY-NOTICES licences/Artistic licences/GPL-1; do
+  if ! docker run --rm "$IMAGE" test -s "/app/$notice"; then
+    echo "FAIL: /app/$notice is missing from the image"
+    exit 1
+  fi
+done
+
 echo "[test_extraction] checking the container does not run as root..."
 if [[ "$(docker run --rm "$IMAGE" id -u)" == "0" ]]; then
   echo "FAIL: container runs as root"
@@ -45,3 +53,18 @@ if [[ "$actual_hash" != "$EXPECTED_HASH" ]]; then
 fi
 
 echo "PASS: hash extracted and matches expected value"
+
+echo "[test_extraction] running the default command on target.pdf..."
+TMPDIR_LOCAL=$(mktemp -d)
+trap 'rm -rf "$TMPDIR_LOCAL"' EXIT
+cp "$FIXTURE" "$TMPDIR_LOCAL/target.pdf"
+chmod 755 "$TMPDIR_LOCAL"
+chmod 644 "$TMPDIR_LOCAL/target.pdf"
+actual=$(docker run --rm -v "$TMPDIR_LOCAL:/mount/target:ro" "$IMAGE")
+if [[ "$actual" != "/mount/target/target.pdf:$EXPECTED_HASH" ]]; then
+  echo "FAIL: default command output is wrong"
+  echo "  got: $actual"
+  exit 1
+fi
+
+echo "PASS: default command extracts the hash"

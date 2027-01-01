@@ -1,4 +1,12 @@
 #------------------------------------------------------------------------------
+# Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
+#   (earlier, undated) packages renamed and password hash output added
+#   2027-01-01  The hash is returned to the caller instead of being printed here.
+#   2027-01-01  A document ID stored as a separate object is followed.
+#   2027-01-01  A missing /Length means 128 bits for V4 and 256 for V5, not 40.
+#   2027-01-01  All PNG predictors and row filters are decoded, not only "up".
+#   2027-01-01  Bytes before the PDF header are skipped.
+#------------------------------------------------------------------------------
 # File:         PDF.pm
 #
 # Description:  Read PDF meta information
@@ -1002,29 +1010,42 @@ sub DecodeStream($$)
             next unless ref $decodeParms eq 'HASH';
             my $pre = $$decodeParms{Predictor};
             next unless $pre and $pre != 1;
-            if ($pre != 12) {
-                # currently only support 'up' prediction
+            if ($pre < 10 or $pre > 15) {
+                # only the PNG predictors are supported
                 $exifTool->WarnOnce("FlateDecode Predictor $pre not currently supported");
                 return 0;
             }
             my $cols = $$decodeParms{Columns};
             unless ($cols) {
-                # currently only support 'up' prediction
                 $exifTool->WarnOnce('No Columns for decoding stream');
                 return 0;
             }
+            # each row carries its own PNG filter type, whatever the predictor says
+            my $bits = ($$decodeParms{Colors} || 1) * ($$decodeParms{BitsPerComponent} || 8);
+            my $bpp = int(($bits + 7) / 8);
+            my $len = int(($bits * $cols + 7) / 8);
             my @bytes = unpack('C*', $$dict{_stream});
-            my @pre = (0) x $cols;  # initialize predictor array
+            my @pre = (0) x $len;   # previous decoded row
             my $buff = '';
-            while (@bytes > $cols) {
-                unless (($_ = shift @bytes) == 2) {
-                    $exifTool->WarnOnce("Unsupported PNG filter $_"); # (yes, PNG)
+            while (@bytes > $len) {
+                my $type = shift @bytes;
+                if ($type > 4) {
+                    $exifTool->WarnOnce("Unsupported PNG filter $type");
                     return 0;
                 }
-                foreach (@pre) {
-                    $_ = ($_ + shift(@bytes)) & 0xff;
+                my @row = splice @bytes, 0, $len;
+                foreach my $i (0..$#row) {
+                    my $left = $i >= $bpp ? $row[$i-$bpp] : 0;
+                    my $up = $pre[$i];
+                    my $corner = $i >= $bpp ? $pre[$i-$bpp] : 0;
+                    my ($pa, $pb, $pc) = (abs($up - $corner), abs($left - $corner),
+                                          abs($left + $up - 2 * $corner));
+                    my $paeth = ($pa <= $pb and $pa <= $pc) ? $left : $pb <= $pc ? $up : $corner;
+                    my $add = (0, $left, $up, ($left + $up) >> 1, $paeth)[$type];
+                    $row[$i] = ($row[$i] + $add) & 0xff;
                 }
-                $buff .= pack('C*', @pre);
+                @pre = @row;
+                $buff .= pack('C*', @row);
             }
             $$dict{_stream} = $buff;
 
@@ -1179,7 +1200,10 @@ sub DecryptInit($$$)
         return "Encryption version $ver not currently supported";
     }
 
-    # $id or return "Can't decrypt (no document ID)";  # hacked
+    # undefined: there is an ID but it cannot be read. It is part of the password
+    # check before version 5; AES-256 does not use it
+    return "Can't extract a hash (cannot read the document ID)" if $ver < 5 and not defined $id;
+    $id = '' unless defined $id;
 
     # make sure we have the necessary libraries available
     if ($ver < 5) {
@@ -1204,33 +1228,34 @@ sub DecryptInit($$$)
         $$encrypt{_meta} = 1;
     }
 
-    printf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || 40, $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
+    my $hash = sprintf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || ($ver == 4 ? 128 : $ver == 5 ? 256 : 40), $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
     my $str = $id;
     $str =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-    printf("%s*", $str);
+    $hash .= sprintf("%s*", $str);
 
     if ($rev == 2 || $rev == 3 || $rev == 4) {
         my $ustr = $u;
         $ustr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($u), $ustr);
+        $hash .= sprintf("%d*%s*", length($u), $ustr);
         my $ostr = $o;
         $ostr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s\n", length($o), $ostr);
+        $hash .= sprintf("%d*%s", length($o), $ostr);
     }
     else {
         my $ustr = $u;
         $ustr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($u), $ustr);
+        $hash .= sprintf("%d*%s*", length($u), $ustr);
         my $ostr = $o;
         $ostr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($o), $ostr);
+        $hash .= sprintf("%d*%s*", length($o), $ostr);
         my $uestr = $parm{UE};
         $uestr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($parm{UE}), $uestr);
+        $hash .= sprintf("%d*%s*", length($parm{UE}), $uestr);
         my $oestr = $parm{OE};
         $oestr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s\n", length($parm{OE}), $oestr);
+        $hash .= sprintf("%d*%s", length($parm{OE}), $oestr);
     }
+    $$exifTool{PDF_HASH} = $hash;
     return;
 
 
@@ -1733,8 +1758,17 @@ sub ReadPDF($$)
 #
     # (linearization dictionary must be in the first 1024 bytes of the file)
     $raf->Read($buff, 1024) >= 8 or return 0;
-    $buff =~ /^%PDF-(\d+\.\d+)/ or return 0;
+    $buff =~ /%PDF-(\d+\.\d+)/ or return 0;
     $pdfVer = $1;
+    # drop any bytes before the header; offsets are taken to count from the header
+    # (a file whose offsets count the extra bytes is still not read)
+    if (my $skip = $-[0]) {
+        $raf->Seek($skip, 0) or return 0;
+        my ($data, $chunk) = ('');
+        $data .= $chunk while $raf->Read($chunk, 65536);
+        $raf = $$exifTool{RAF} = new RandomAccess(\$data);
+        $raf->Read($buff, 1024);
+    }
     $exifTool->SetFileType();   # set the FileType tag
     $exifTool->Warn("May not be able to read a PDF version $pdfVer file") if $pdfVer >= 2.0;
     # store PDFVersion tag
@@ -1881,9 +1915,7 @@ XRef:
         # load XRef stream in hybrid file if it exists
         push @xrefOffsets, $$mainDict{XRefStm}, 'XRefStm' if $$mainDict{XRefStm};
         $encrypt = $$mainDict{Encrypt} if $$mainDict{Encrypt};
-        if ($$mainDict{ID} and ref $$mainDict{ID} eq 'ARRAY') {
-            $id = ReadPDFValue($mainDict->{ID}->[0]);
-        }
+        $id = $$mainDict{ID} if $$mainDict{ID};
         push @mainDicts, $mainDict, $type;
         # load previous xref table if it exists
         push @xrefOffsets, $$mainDict{Prev}, 'Prev' if $$mainDict{Prev};
@@ -1895,6 +1927,17 @@ XRef:
         if (ref $encrypt eq 'SCALAR') {
             $encrypt = FetchObject($exifTool, $$encrypt, \%xref, 'Encrypt');
         }
+        # the ID array, or its first entry, may be an indirect object (fetch them
+        # now that the xref is complete); no ID is the same as an empty one
+        if (defined $id) {
+            $id = FetchObject($exifTool, $$id, \%xref, 'ID') if ref $id eq 'SCALAR';
+            $id = @$id ? $$id[0] : '' if ref $id eq 'ARRAY';
+            $id = FetchObject($exifTool, $$id, \%xref, 'ID') if ref $id eq 'SCALAR';
+            $id = '' if defined $id and $id eq 'null';  # PDF null, not a string
+            $id = ReadPDFValue($id) if defined $id;
+        } else {
+            $id = '';
+        }
         # generate Encryption tag information
         my $err = DecryptInit($exifTool, $encrypt, $id);
         if ($err) {
@@ -1904,7 +1947,7 @@ XRef:
         }
     }
     else {
-        print " not encrypted!\n"
+        $exifTool->Warn('Not encrypted');
     }
 #
 # extract the information beginning with each of the main dictionaries
