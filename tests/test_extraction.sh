@@ -12,6 +12,12 @@ if ! docker run --rm "$IMAGE" test ! -e /tmp/test.pdf; then
   exit 1
 fi
 
+echo "[test_extraction] checking the container does not run as root..."
+if [[ "$(docker run --rm "$IMAGE" id -u)" == "0" ]]; then
+  echo "FAIL: container runs as root"
+  exit 1
+fi
+
 echo "[test_extraction] running container against fixture PDF..."
 actual=$(docker run --rm -v "$(dirname "$FIXTURE"):/mount/target" "$IMAGE" \
   /app/pdf2john.pl /mount/target/protected.pdf)
