@@ -12,6 +12,14 @@ if ! docker run --rm "$IMAGE" test ! -e /tmp/test.pdf; then
   exit 1
 fi
 
+echo "[test_extraction] checking the image carries its licence notices..."
+for notice in LICENSE THIRD-PARTY-NOTICES licences/Artistic licences/GPL-1; do
+  if ! docker run --rm "$IMAGE" test -s "/app/$notice"; then
+    echo "FAIL: /app/$notice is missing from the image"
+    exit 1
+  fi
+done
+
 echo "[test_extraction] checking the container does not run as root..."
 if [[ "$(docker run --rm "$IMAGE" id -u)" == "0" ]]; then
   echo "FAIL: container runs as root"

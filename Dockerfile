@@ -11,6 +11,11 @@ COPY lib /app/lib
 # Copy your Perl script to the Docker image
 COPY ./pdf2john.pl /app/
 
+# Licence and third-party notices travel with the image
+LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Noncommercial-1.0.0 AND (Artistic-1.0-Perl OR GPL-1.0-or-later)"
+COPY LICENSE THIRD-PARTY-NOTICES /app/
+COPY licences /app/licences
+
 # Change permissions on the script to make it executable, and make everything
 # readable by the unprivileged user whatever the checkout's umask
 RUN chmod -R a+rX /app && chmod a+x /app/pdf2john.pl

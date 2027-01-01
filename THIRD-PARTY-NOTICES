@@ -1,0 +1,25 @@
+Third-party notices
+
+The files below are not covered by LICENSE.
+
+  pdf2john.pl          Copyright 2003-2017, Phil Harvey
+  lib/ExifTool.pm      Copyright 2003-2012, Phil Harvey
+  lib/PDF.pm           Copyright 2003-2012, Phil Harvey
+  lib/RandomAccess.pm  Copyright 2003-2012, Phil Harvey
+
+Source: they come from ExifTool (https://exiftool.org/). pdf2john.pl says it
+"was glued together by Dhiru Kholia", for John the Ripper
+(https://github.com/openwall/john).
+
+Licence: each file says it is free software that you can redistribute and/or
+modify under the same terms as Perl itself, that is, either the Artistic License
+(licences/Artistic) or the GNU General Public License, version 1 or later
+(licences/GPL-1).
+
+Modified: these are not the upstream files. Packages were renamed and password
+hash output was added before this repository recorded changes. Later changes are
+listed, with dates, at the top of each changed file. RandomAccess.pm has not
+been changed since it was added to this repository.
+
+The container image also contains the official Perl base image, which carries
+its own licences.
