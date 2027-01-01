@@ -2,6 +2,7 @@
 # Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
 #   (earlier, undated) packages renamed and password hash output added
 #   2027-01-01  Files are opened as files only; a name is never run as a command.
+#   2027-01-01  Non-PDF files are reported as a warning, not printed to stdout.
 #------------------------------------------------------------------------------
 # File:         ExifTool.pm
 #
@@ -1265,14 +1266,13 @@ sub ExtractInfo($;@)
             # load module if necessary
             if ($module ne "PDF") {
                 $module = '0';
-                print " not a PDF file!\n"
             }
             if ($module) {
                 require "$module.pm";
                 $func = "${module}::$func";
             } elsif ($module eq '0') {
                 $self->SetFileType();
-                $self->Warn('Unsupported file type');
+                $self->Warn('Not a PDF file');
                 last;
             }
             push @{$$self{PATH}}, $type;    # save file type in metadata PATH

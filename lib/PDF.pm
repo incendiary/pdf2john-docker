@@ -1,4 +1,8 @@
 #------------------------------------------------------------------------------
+# Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
+#   (earlier, undated) packages renamed and password hash output added
+#   2027-01-01  The hash is returned to the caller instead of being printed here.
+#------------------------------------------------------------------------------
 # File:         PDF.pm
 #
 # Description:  Read PDF meta information
@@ -1204,33 +1208,34 @@ sub DecryptInit($$$)
         $$encrypt{_meta} = 1;
     }
 
-    printf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || 40, $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
+    my $hash = sprintf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || 40, $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
     my $str = $id;
     $str =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-    printf("%s*", $str);
+    $hash .= sprintf("%s*", $str);
 
     if ($rev == 2 || $rev == 3 || $rev == 4) {
         my $ustr = $u;
         $ustr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($u), $ustr);
+        $hash .= sprintf("%d*%s*", length($u), $ustr);
         my $ostr = $o;
         $ostr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s\n", length($o), $ostr);
+        $hash .= sprintf("%d*%s", length($o), $ostr);
     }
     else {
         my $ustr = $u;
         $ustr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($u), $ustr);
+        $hash .= sprintf("%d*%s*", length($u), $ustr);
         my $ostr = $o;
         $ostr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($o), $ostr);
+        $hash .= sprintf("%d*%s*", length($o), $ostr);
         my $uestr = $parm{UE};
         $uestr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s*", length($parm{UE}), $uestr);
+        $hash .= sprintf("%d*%s*", length($parm{UE}), $uestr);
         my $oestr = $parm{OE};
         $oestr =~ s/(.)/ sprintf '%02x', ord $1 /seg;
-        printf("%d*%s\n", length($parm{OE}), $oestr);
+        $hash .= sprintf("%d*%s", length($parm{OE}), $oestr);
     }
+    $$exifTool{PDF_HASH} = $hash;
     return;
 
 
@@ -1904,7 +1909,7 @@ XRef:
         }
     }
     else {
-        print " not encrypted!\n"
+        $exifTool->Warn('Not encrypted');
     }
 #
 # extract the information beginning with each of the main dictionaries

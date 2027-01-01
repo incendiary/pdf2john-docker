@@ -10,15 +10,17 @@ echo "not a pdf" > "$TMPDIR_LOCAL/notapdf.txt"
 chmod 755 "$TMPDIR_LOCAL"
 
 echo "[test_non_pdf] running container against a plain text file..."
+status=0
 output=$(docker run --rm \
   -v "$TMPDIR_LOCAL:/mount/target" \
-  "$IMAGE" /app/pdf2john.pl /mount/target/notapdf.txt 2>&1) || true
+  "$IMAGE" /app/pdf2john.pl /mount/target/notapdf.txt 2>"$TMPDIR_LOCAL/err") || status=$?
 
-# The script should produce no valid $pdf$ hash for a non-PDF input
-if echo "$output" | grep -qE '\$pdf\$'; then
-  echo "FAIL: script produced a \$pdf\$ hash for a non-PDF file"
-  echo "  got: $output"
+# The script must reject the file itself: exit 1, no output, a message on stderr
+if [[ $status -ne 1 || -n "$output" ]] || ! grep -q '^Error: .*notapdf\.txt' "$TMPDIR_LOCAL/err"; then
+  echo "FAIL: non-PDF input was not rejected (exit $status)"
+  echo "  stdout: $output"
+  cat "$TMPDIR_LOCAL/err"
   exit 1
 fi
 
-echo "PASS: no \$pdf\$ hash produced for non-PDF input"
+echo "PASS: non-PDF input rejected"

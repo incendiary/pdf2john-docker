@@ -3,6 +3,7 @@
 # Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
 #   (earlier, undated) packages renamed and password hash output added
 #   2027-01-01  Removed the -z option's gzip/bzip2 command pipes.
+#   2027-01-01  Hash lines only on stdout; errors to stderr with a non-zero exit; folders rejected.
 #------------------------------------------------------------------------------
 # File:         exiftool
 #
@@ -1420,7 +1421,7 @@ sub GetImageInfo($$)
     } else {
         $file = $orig;
     }
-    printf("%s:", $file);
+    delete $$exifTool{PDF_HASH};
 
     # evaluate -if expression for conditional processing
     if (defined $condition) {
@@ -1567,12 +1568,15 @@ sub GetImageInfo($$)
         }
     }
 
-    # print warnings to stderr if using binary output
-    # (because we are likely ignoring them and piping stdout to file)
-    # or if there is none of the requested information available
-    if ($binaryOutput or not %$info) {
-        my $errs = $exifTool->GetInfo('Warning', 'Error');
-        PrintErrors($exifTool, $errs, $file);
+    # one line per hash on stdout; otherwise say why on stderr and fail the run
+    if (my $hash = delete $$exifTool{PDF_HASH}) {
+        print "$file:$hash\n";
+    } else {
+        my $why = join '; ', map { $$exifTool{VALUE}{$_} }
+            sort grep { /^(Error|Warning)\b/ } keys %{$$exifTool{VALUE}};
+        $why ||= 'no hash found';
+        Warn "Error: $why - $file\n";
+        ++$countBad;
     }
 
     ++$count;
@@ -1602,7 +1606,8 @@ sub ProcessFiles($;$)
         }
         if (-d $file) {
             $multiFile = $validFile = 1;
-            ScanDir($mainTool, $file, $list);
+            Warn "Error: is a directory, name the PDF files instead - $file\n";
+            $rtnVal = 1;
         } elsif ($filterFlag and not AcceptFile($file)) {
             if (-e $file) {
                 $filtered = 1;

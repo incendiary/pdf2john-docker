@@ -45,3 +45,18 @@ if [[ "$actual_hash" != "$EXPECTED_HASH" ]]; then
 fi
 
 echo "PASS: hash extracted and matches expected value"
+
+echo "[test_extraction] running the default command on target.pdf..."
+TMPDIR_LOCAL=$(mktemp -d)
+trap 'rm -rf "$TMPDIR_LOCAL"' EXIT
+cp "$FIXTURE" "$TMPDIR_LOCAL/target.pdf"
+chmod 755 "$TMPDIR_LOCAL"
+chmod 644 "$TMPDIR_LOCAL/target.pdf"
+actual=$(docker run --rm -v "$TMPDIR_LOCAL:/mount/target:ro" "$IMAGE")
+if [[ "$actual" != "/mount/target/target.pdf:$EXPECTED_HASH" ]]; then
+  echo "FAIL: default command output is wrong"
+  echo "  got: $actual"
+  exit 1
+fi
+
+echo "PASS: default command extracts the hash"

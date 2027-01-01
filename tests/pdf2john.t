@@ -87,4 +87,26 @@ hash_ok('good.pdf', pdf(), $hash, 'plain R3 file');
     ok(!-e 'marker', 'name is not run as a command');
 }
 
+# Failures give no output, a message on stderr, and a non-zero exit status.
+{
+    mkdir 'folder';
+    my %bad = (
+        'text.pdf'      => "not a pdf\n",
+        'empty.pdf'     => '',
+        'truncated.pdf' => substr(pdf(), 0, 120),
+        'plain.pdf'     => pdf(encrypt => undef),
+    );
+    spit($_, $bad{$_}) for keys %bad;
+    for my $name ((sort keys %bad), 'missing.pdf', 'folder') {
+        my ($status, $out, $err) = run($name);
+        is($out, '', "$name: nothing on stdout");
+        is($status, 1, "$name: exit status");
+        like($err, qr/\Q$name\E/, "$name: message names the file");
+    }
+
+    my ($status, $out) = run('text.pdf', 'good.pdf');
+    is($out, "good.pdf:$hash\n", 'a bad file does not spoil the next line');
+    is($status, 1, 'one bad file fails the run');
+}
+
 done_testing;
