@@ -5,6 +5,7 @@ use warnings;
 use FindBin qw($Bin);
 use File::Temp qw(tempdir);
 use Test::More;
+use Compress::Zlib ();
 
 my $script = "$Bin/../pdf2john.pl";
 my $dir = tempdir(CLEANUP => 1);
@@ -135,5 +136,43 @@ hash_ok('empty-id.pdf', pdf(ids => '[]'), $no_id, 'empty ID array');
     hash_ok('aes-length.pdf', pdf(encrypt => $with), $want, 'AES-128 with /Length');
     hash_ok('aes-no-length.pdf', pdf(encrypt => $aes), $want, 'AES-128 without /Length');
 }
+
+# PDF 1.5 cross-reference streams, with every PNG row filter.
+sub xref_stream_pdf {
+    my ($predictor) = @_;
+    my @obj = ('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>',
+               $r3, 'null', 'null');
+    my ($pdf, @row) = ("%PDF-1.6\n", [0, 0, 0, 255]);
+    for my $n (1 .. @obj) {
+        push @row, [1, unpack('C2', pack('n', length $pdf)), 0];
+        $pdf .= "$n 0 obj\n$obj[$n-1]\nendobj\n";
+    }
+    my $start = length $pdf;
+    push @row, [1, unpack('C2', pack('n', $start)), 0];
+
+    my ($data, @prior) = ('', 0, 0, 0, 0);
+    for my $r (0 .. $#row) {
+        # predictor 12 uses the "up" filter on every row; 15 may mix all five
+        my $type = $predictor == 12 ? 2 : $r % 5;
+        my @cur = @{ $row[$r] };
+        $data .= chr $type;
+        for my $i (0 .. 3) {
+            my ($a, $b, $c) = ($i ? $cur[$i-1] : 0, $prior[$i], $i ? $prior[$i-1] : 0);
+            my $p = $a + $b - $c;
+            my ($pa, $pb, $pc) = (abs($p - $a), abs($p - $b), abs($p - $c));
+            my $paeth = $pa <= $pb && $pa <= $pc ? $a : $pb <= $pc ? $b : $c;
+            my $predicted = (0, $a, $b, int(($a + $b) / 2), $paeth)[$type];
+            $data .= chr(($cur[$i] - $predicted) & 0xff);
+        }
+        @prior = @cur;
+    }
+    my $z = Compress::Zlib::compress($data);
+    my $n = @obj + 1;
+    return "$pdf$n 0 obj\n<< /Type /XRef /Size " . ($n + 1)
+        . " /W [1 2 1] /Root 1 0 R /Encrypt 3 0 R /ID [$id $id]"
+        . " /Filter /FlateDecode /DecodeParms << /Predictor $predictor /Columns 4 >>"
+        . " /Length " . length($z) . " >>\nstream\n$z\nendstream\nendobj\nstartxref\n$start\n%%EOF\n";
+}
+hash_ok("predictor$_.pdf", xref_stream_pdf($_), $hash, "xref stream, predictor $_") for 12, 15;
 
 done_testing;

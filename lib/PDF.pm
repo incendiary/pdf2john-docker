@@ -4,6 +4,7 @@
 #   2027-01-01  The hash is returned to the caller instead of being printed here.
 #   2027-01-01  A document ID stored as a separate object is followed.
 #   2027-01-01  A missing /Length means 128 bits for V4 and 256 for V5, not 40.
+#   2027-01-01  All PNG predictors and row filters are decoded, not only "up".
 #------------------------------------------------------------------------------
 # File:         PDF.pm
 #
@@ -1008,29 +1009,42 @@ sub DecodeStream($$)
             next unless ref $decodeParms eq 'HASH';
             my $pre = $$decodeParms{Predictor};
             next unless $pre and $pre != 1;
-            if ($pre != 12) {
-                # currently only support 'up' prediction
+            if ($pre < 10 or $pre > 15) {
+                # only the PNG predictors are supported
                 $exifTool->WarnOnce("FlateDecode Predictor $pre not currently supported");
                 return 0;
             }
             my $cols = $$decodeParms{Columns};
             unless ($cols) {
-                # currently only support 'up' prediction
                 $exifTool->WarnOnce('No Columns for decoding stream');
                 return 0;
             }
+            # each row carries its own PNG filter type, whatever the predictor says
+            my $bits = ($$decodeParms{Colors} || 1) * ($$decodeParms{BitsPerComponent} || 8);
+            my $bpp = int(($bits + 7) / 8);
+            my $len = int(($bits * $cols + 7) / 8);
             my @bytes = unpack('C*', $$dict{_stream});
-            my @pre = (0) x $cols;  # initialize predictor array
+            my @pre = (0) x $len;   # previous decoded row
             my $buff = '';
-            while (@bytes > $cols) {
-                unless (($_ = shift @bytes) == 2) {
-                    $exifTool->WarnOnce("Unsupported PNG filter $_"); # (yes, PNG)
+            while (@bytes > $len) {
+                my $type = shift @bytes;
+                if ($type > 4) {
+                    $exifTool->WarnOnce("Unsupported PNG filter $type");
                     return 0;
                 }
-                foreach (@pre) {
-                    $_ = ($_ + shift(@bytes)) & 0xff;
+                my @row = splice @bytes, 0, $len;
+                foreach my $i (0..$#row) {
+                    my $left = $i >= $bpp ? $row[$i-$bpp] : 0;
+                    my $up = $pre[$i];
+                    my $corner = $i >= $bpp ? $pre[$i-$bpp] : 0;
+                    my ($pa, $pb, $pc) = (abs($up - $corner), abs($left - $corner),
+                                          abs($left + $up - 2 * $corner));
+                    my $paeth = ($pa <= $pb and $pa <= $pc) ? $left : $pb <= $pc ? $up : $corner;
+                    my $add = (0, $left, $up, ($left + $up) >> 1, $paeth)[$type];
+                    $row[$i] = ($row[$i] + $add) & 0xff;
                 }
-                $buff .= pack('C*', @pre);
+                @pre = @row;
+                $buff .= pack('C*', @row);
             }
             $$dict{_stream} = $buff;
 
