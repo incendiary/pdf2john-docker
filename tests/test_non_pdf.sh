@@ -6,6 +6,8 @@ TMPDIR_LOCAL=$(mktemp -d)
 trap 'rm -rf "$TMPDIR_LOCAL"' EXIT
 
 echo "not a pdf" > "$TMPDIR_LOCAL/notapdf.txt"
+# mktemp makes an owner-only folder; the container user must be able to read it
+chmod 755 "$TMPDIR_LOCAL"
 
 echo "[test_non_pdf] running container against a plain text file..."
 output=$(docker run --rm \
