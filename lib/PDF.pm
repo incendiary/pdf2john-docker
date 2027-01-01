@@ -3,6 +3,7 @@
 #   (earlier, undated) packages renamed and password hash output added
 #   2027-01-01  The hash is returned to the caller instead of being printed here.
 #   2027-01-01  A document ID stored as a separate object is followed.
+#   2027-01-01  A missing /Length means 128 bits for V4 and 256 for V5, not 40.
 #------------------------------------------------------------------------------
 # File:         PDF.pm
 #
@@ -1212,7 +1213,7 @@ sub DecryptInit($$$)
         $$encrypt{_meta} = 1;
     }
 
-    my $hash = sprintf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || 40, $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
+    my $hash = sprintf("\$pdf\$%d*%d*%d*%d*%d*%d*", $ver, $rev, $$encrypt{Length} || ($ver == 4 ? 128 : $ver == 5 ? 256 : 40), $$encrypt{P}, $$encrypt{_meta} || 0, length($id));
     my $str = $id;
     $str =~ s/(.)/ sprintf '%02x', ord $1 /seg;
     $hash .= sprintf("%s*", $str);

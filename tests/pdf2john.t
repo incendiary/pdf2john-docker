@@ -126,4 +126,14 @@ hash_ok('empty-id.pdf', pdf(ids => '[]'), $no_id, 'empty ID array');
     like($err, qr/document ID/, 'unreadable document ID: message');
 }
 
+# /Length may be left out of AES files; the handler version then fixes it.
+{
+    my $aes = "<< /Filter /Standard /V 4 /R 4 /P -4 $keys "
+        . '/CF << /StdCF << /CFM /AESV2 >> >> /StmF /StdCF /StrF /StdCF >>';
+    (my $with = $aes) =~ s{/P -4}{/Length 128 /P -4};
+    (my $want = $hash) =~ s/\$pdf\$2\*3\*128\*-4\*/\$pdf\$4*4*128*-4*/;
+    hash_ok('aes-length.pdf', pdf(encrypt => $with), $want, 'AES-128 with /Length');
+    hash_ok('aes-no-length.pdf', pdf(encrypt => $aes), $want, 'AES-128 without /Length');
+}
+
 done_testing;
