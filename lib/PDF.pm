@@ -5,6 +5,7 @@
 #   2027-01-01  A document ID stored as a separate object is followed.
 #   2027-01-01  A missing /Length means 128 bits for V4 and 256 for V5, not 40.
 #   2027-01-01  All PNG predictors and row filters are decoded, not only "up".
+#   2027-01-01  Bytes before the PDF header are skipped.
 #------------------------------------------------------------------------------
 # File:         PDF.pm
 #
@@ -1757,8 +1758,17 @@ sub ReadPDF($$)
 #
     # (linearization dictionary must be in the first 1024 bytes of the file)
     $raf->Read($buff, 1024) >= 8 or return 0;
-    $buff =~ /^%PDF-(\d+\.\d+)/ or return 0;
+    $buff =~ /%PDF-(\d+\.\d+)/ or return 0;
     $pdfVer = $1;
+    # drop any bytes before the header; offsets are taken to count from the header
+    # (a file whose offsets count the extra bytes is still not read)
+    if (my $skip = $-[0]) {
+        $raf->Seek($skip, 0) or return 0;
+        my ($data, $chunk) = ('');
+        $data .= $chunk while $raf->Read($chunk, 65536);
+        $raf = $$exifTool{RAF} = new RandomAccess(\$data);
+        $raf->Read($buff, 1024);
+    }
     $exifTool->SetFileType();   # set the FileType tag
     $exifTool->Warn("May not be able to read a PDF version $pdfVer file") if $pdfVer >= 2.0;
     # store PDFVersion tag

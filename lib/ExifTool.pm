@@ -3,6 +3,7 @@
 #   (earlier, undated) packages renamed and password hash output added
 #   2027-01-01  Files are opened as files only; a name is never run as a command.
 #   2027-01-01  Non-PDF files are reported as a warning, not printed to stdout.
+#   2027-01-01  The PDF header is accepted after other bytes.
 #------------------------------------------------------------------------------
 # File:         ExifTool.pm
 #
@@ -312,7 +313,7 @@ my %moduleName = (
     OGG  => '(OggS|ID3)',
     ORF  => '(II|MM)',
   # PCD  =>  signature is at byte 2048
-    PDF  => '%PDF-\d+\.\d+',
+    PDF  => '.{0,1019}?%PDF-\d+\.\d+', # header may follow other bytes
     PGF  => 'PGF',
     PHP  => '<\?php\s',
     PICT => '(.{10}|.{522})(\x11\x01|\x00\x11)',

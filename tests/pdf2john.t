@@ -175,4 +175,10 @@ sub xref_stream_pdf {
 }
 hash_ok("predictor$_.pdf", xref_stream_pdf($_), $hash, "xref stream, predictor $_") for 12, 15;
 
+# The header may sit anywhere in the first 1024 bytes; offsets count from it.
+hash_ok('leading-newline.pdf', "\n" . pdf(), $hash, 'newline before the header');
+hash_ok('leading-junk.pdf', ('x' x 900) . pdf(), $hash, '900 bytes before the header');
+hash_ok('leading-junk-stream.pdf', "junk\r\n" . xref_stream_pdf(12), $hash, 'junk before an xref stream file');
+hash_ok('no-extension', "\n" . pdf(), $hash, 'leading bytes, no .pdf extension');
+
 done_testing;
