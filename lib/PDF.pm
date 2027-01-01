@@ -2,6 +2,7 @@
 # Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
 #   (earlier, undated) packages renamed and password hash output added
 #   2027-01-01  The hash is returned to the caller instead of being printed here.
+#   2027-01-01  A document ID stored as a separate object is followed.
 #------------------------------------------------------------------------------
 # File:         PDF.pm
 #
@@ -1183,7 +1184,10 @@ sub DecryptInit($$$)
         return "Encryption version $ver not currently supported";
     }
 
-    # $id or return "Can't decrypt (no document ID)";  # hacked
+    # undefined: there is an ID but it cannot be read. It is part of the password
+    # check before version 5; AES-256 does not use it
+    return "Can't extract a hash (cannot read the document ID)" if $ver < 5 and not defined $id;
+    $id = '' unless defined $id;
 
     # make sure we have the necessary libraries available
     if ($ver < 5) {
@@ -1886,9 +1890,7 @@ XRef:
         # load XRef stream in hybrid file if it exists
         push @xrefOffsets, $$mainDict{XRefStm}, 'XRefStm' if $$mainDict{XRefStm};
         $encrypt = $$mainDict{Encrypt} if $$mainDict{Encrypt};
-        if ($$mainDict{ID} and ref $$mainDict{ID} eq 'ARRAY') {
-            $id = ReadPDFValue($mainDict->{ID}->[0]);
-        }
+        $id = $$mainDict{ID} if $$mainDict{ID};
         push @mainDicts, $mainDict, $type;
         # load previous xref table if it exists
         push @xrefOffsets, $$mainDict{Prev}, 'Prev' if $$mainDict{Prev};
@@ -1899,6 +1901,17 @@ XRef:
     if ($encrypt) {
         if (ref $encrypt eq 'SCALAR') {
             $encrypt = FetchObject($exifTool, $$encrypt, \%xref, 'Encrypt');
+        }
+        # the ID array, or its first entry, may be an indirect object (fetch them
+        # now that the xref is complete); no ID is the same as an empty one
+        if (defined $id) {
+            $id = FetchObject($exifTool, $$id, \%xref, 'ID') if ref $id eq 'SCALAR';
+            $id = @$id ? $$id[0] : '' if ref $id eq 'ARRAY';
+            $id = FetchObject($exifTool, $$id, \%xref, 'ID') if ref $id eq 'SCALAR';
+            $id = '' if defined $id and $id eq 'null';  # PDF null, not a string
+            $id = ReadPDFValue($id) if defined $id;
+        } else {
+            $id = '';
         }
         # generate Encryption tag information
         my $err = DecryptInit($exifTool, $encrypt, $id);

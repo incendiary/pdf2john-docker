@@ -109,4 +109,21 @@ hash_ok('good.pdf', pdf(), $hash, 'plain R3 file');
     is($status, 1, 'one bad file fails the run');
 }
 
+# The document ID may be stored as its own object.
+hash_ok('indirect-id.pdf', pdf(id => '4 0 R', extra => [$id]), $hash, 'indirect document ID');
+hash_ok('indirect-id-array.pdf', pdf(ids => '4 0 R', extra => ["[$id $id]"]), $hash,
+        'indirect ID array');
+# No ID is the same as an empty one; an ID that cannot be read is an error.
+(my $no_id = $hash) =~ s/\*16\*[0-9a-f]{32}\*/*0**/;
+hash_ok('no-id.pdf', pdf(id => undef), $no_id, 'no document ID');
+hash_ok('null-id.pdf', pdf(ids => 'null'), $no_id, 'null document ID');
+hash_ok('empty-id.pdf', pdf(ids => '[]'), $no_id, 'empty ID array');
+{
+    spit('bad-id.pdf', pdf(id => '9 0 R'));
+    my ($status, $out, $err) = run('bad-id.pdf');
+    is($out, '', 'unreadable document ID: no hash');
+    is($status, 1, 'unreadable document ID: exit status');
+    like($err, qr/document ID/, 'unreadable document ID: message');
+}
+
 done_testing;
