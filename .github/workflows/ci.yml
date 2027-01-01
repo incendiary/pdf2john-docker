@@ -1,42 +1,37 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
-  detect-secrets:
-    name: Detect Secrets
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks-action lists the PR's commits
     steps:
-      - uses: actions/checkout@v6
-      - name: Baseline check
-        run: |
-          pip install --quiet detect-secrets
-          detect-secrets scan --baseline .secrets.baseline \
-            --exclude-files 'pdf2john\.pl' --exclude-files 'lib/'
-
-  build:
-    name: Build Docker image
-    runs-on: ubuntu-latest
-    needs: detect-secrets
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Build
-        run: docker build -t pdf2john .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        if: ${{ !cancelled() }} # scan even when gitleaks fails
+        with:
+          version: 3.100.1
+          extra_args: --only-verified
 
   test:
-    name: Integration tests
+    name: Test
     runs-on: ubuntu-latest
-    needs: [detect-secrets, build]
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Build
-        run: docker build -t pdf2john .
-
-      - name: Run tests
-        run: make test IMAGE=pdf2john
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make test
