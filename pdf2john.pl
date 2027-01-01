@@ -1,5 +1,9 @@
 #!/usr/bin/env perl
 #------------------------------------------------------------------------------
+# Modified copy kept in incendiary/pdf2john-docker. Changes from the upstream file:
+#   (earlier, undated) packages renamed and password hash output added
+#   2027-01-01  Removed the -z option's gzip/bzip2 command pipes.
+#------------------------------------------------------------------------------
 # File:         exiftool
 #
 # Description:  Read/write meta information
@@ -122,7 +126,6 @@ my $csvSaveCount;   # save counter for last CSV file loaded
 my $deleteOrig;     # 0=restore original files, 1=delete originals, 2=delete w/o asking
 my $disableOutput;  # flag to disable normal output
 my $doSetFileName;  # flag set if FileName may be written
-my $doUnzip;        # flag to extract info from .gz and .bz2 files
 my $escapeHTML;     # flag to escape printed values for html
 my $evalWarning;    # warning from eval
 my $executeID;      # -execute ID number
@@ -926,7 +929,7 @@ for (;;) {
         $mainTool->Options(Duplicates=>1);
         next;
     }
-    /^z(ip)?$/i and $doUnzip = 1, $mainTool->Options(Compress => 1, Compact => 1), next;
+    /^z(ip)?$/i and $mainTool->Options(Compress => 1, Compact => 1), next;
     $_ eq '' and push(@files, '-'), next;   # read STDIN
     length $_ eq 1 and $_ ne '*' and Error("Unknown option -$_\n"), next Command;
     if (/^[^<]+(<?)=(.*)/s) {
@@ -1419,15 +1422,6 @@ sub GetImageInfo($$)
     }
     printf("%s:", $file);
 
-    my $pipe = $file;
-    if ($doUnzip) {
-        # pipe through gzip or bzip2 if necessary
-        if ($file =~ /\.gz$/i) {
-            $pipe = qq{gzip -dc "$file" |};
-        } elsif ($file =~ /\.bz2$/i) {
-            $pipe = qq{bzip2 -dc "$file" |};
-        }
-    }
     # evaluate -if expression for conditional processing
     if (defined $condition) {
         unless ($file eq '-' or -e $file) {
@@ -1445,7 +1439,7 @@ sub GetImageInfo($$)
         # return all tags but explicitly mention tags on command line so
         # requested images will generate the appropriate warnings
         @foundTags = ('*', @tags) if @tags;
-        $info = $exifTool->ImageInfo($pipe, \@foundTags, $opts);
+        $info = $exifTool->ImageInfo($file, \@foundTags, $opts);
         my $cond = $exifTool->InsertTagValues(\@foundTags, $condition, \%info);
 
         #### eval "-if" condition (%info)
@@ -1551,7 +1545,7 @@ sub GetImageInfo($$)
             @foundTags = @tags;
         }
         # extract the information
-        $info = $exifTool->ImageInfo($pipe, \@foundTags);
+        $info = $exifTool->ImageInfo($file, \@foundTags);
         $exifTool->Options(Duplicates => $oldDups);
     }
     # all done now if we already wrote output text file (ie. verbose option)

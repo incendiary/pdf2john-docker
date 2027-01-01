@@ -1,0 +1,90 @@
+#!/usr/bin/env perl
+# Behaviour tests for pdf2john.pl on small PDF files built here.
+use strict;
+use warnings;
+use FindBin qw($Bin);
+use File::Temp qw(tempdir);
+use Test::More;
+
+my $script = "$Bin/../pdf2john.pl";
+my $dir = tempdir(CLEANUP => 1);
+chdir $dir or die "chdir: $!";
+
+sub spit {
+    my ($name, $data) = @_;
+    open my $fh, '>:raw', $name or die "$name: $!";
+    print $fh $data;
+    close $fh;
+}
+
+sub slurp {
+    open my $fh, '<:raw', $_[0] or die "$_[0]: $!";
+    local $/;
+    return scalar <$fh>;
+}
+
+# returns (exit status, stdout, stderr)
+sub run {
+    open my $out, '>&', \*STDOUT or die;
+    open my $err, '>&', \*STDERR or die;
+    open STDOUT, '>', 'run.out' or die;
+    open STDERR, '>', 'run.err' or die;
+    my $status = system($^X, $script, @_) >> 8;
+    open STDOUT, '>&', $out or die;
+    open STDERR, '>&', $err or die;
+    return ($status, slurp('run.out'), slurp('run.err'));
+}
+
+my $id = '<000102030405060708090a0b0c0d0e0f>';
+my $keys = '/O <' . ('11' x 32) . '> /U <' . ('22' x 32) . '>';
+my $r3 = "<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 $keys >>";
+my $hash = '$pdf$2*3*128*-4*1*16*000102030405060708090a0b0c0d0e0f*32*'
+    . ('22' x 32) . '*32*' . ('11' x 32);
+
+# Object 3 is the Encrypt dictionary; extra objects start at number 4.
+sub pdf {
+    my %o = (encrypt => $r3, id => $id, extra => [], @_);
+    my @obj = ('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>',
+               $o{encrypt} || 'null', @{$o{extra}});
+    my ($pdf, @off) = ("%PDF-1.6\n");
+    for my $n (1 .. @obj) {
+        push @off, length $pdf;
+        $pdf .= "$n 0 obj\n$obj[$n-1]\nendobj\n";
+    }
+    my $xref = length $pdf;
+    $pdf .= 'xref' . "\n0 " . (@obj + 1) . "\n0000000000 65535 f \n";
+    $pdf .= sprintf("%010d 00000 n \n", $_) for @off;
+    my $trailer = '/Size ' . (@obj + 1) . ' /Root 1 0 R';
+    $trailer .= ' /Encrypt 3 0 R' if $o{encrypt};
+    my $ids = $o{ids} // (defined $o{id} ? "[$o{id} $o{id}]" : undef);
+    $trailer .= " /ID $ids" if defined $ids;
+    return "${pdf}trailer\n<< $trailer >>\nstartxref\n$xref\n%%EOF\n";
+}
+
+sub hash_ok {
+    my ($name, $data, $want, $what) = @_;
+    spit($name, $data);
+    my ($status, $out, $err) = run($name);
+    is($out, "$name:$want\n", "$what: hash") or diag($err);
+    is($status, 0, "$what: exit status");
+}
+
+hash_ok('good.pdf', pdf(), $hash, 'plain R3 file');
+
+{
+    spit('stdin.pdf', pdf());
+    open my $in, '<&', \*STDIN or die;
+    open STDIN, '<', 'stdin.pdf' or die;
+    my ($status, $out) = run('-');
+    open STDIN, '<&', $in or die;
+    is($out, "-:$hash\n", 'reads standard input');
+}
+
+# A file name is only ever a name, whatever characters it contains.
+{
+    my $name = 'x.pdf;echo HI >marker;#|';
+    hash_ok($name, pdf(), $hash, 'name with shell characters');
+    ok(!-e 'marker', 'name is not run as a command');
+}
+
+done_testing;
