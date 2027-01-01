@@ -1,5 +1,5 @@
 # Use an existing docker image which has Perl already installed
-# Pinned to 5.40.2-slim — update intentionally when upgrading Perl
+# Pinned to one Perl release; Dependabot proposes minor updates
 FROM perl:5.44.0-slim
 
 # Set the working directory in the container
